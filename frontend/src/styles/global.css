@@ -262,3 +262,83 @@ h2 {
 .fail-tag { background: #fed7d7; color: #9b2c2c; padding: 2px 8px; border-radius: 999px; font-size: 11px; }
 .warn-tag { background: #feebc8; color: #9a4b00; padding: 2px 8px; border-radius: 999px; font-size: 11px; }
 .head-meta { color: var(--muted); font-size: 12px; }
+
+/* Event Timing 采样面板与操作回执 */
+.sampling-panel {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.sampling-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.sampling-meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sampling-hint {
+  margin: 10px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.load-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.load-field input {
+  font: inherit;
+  width: 120px;
+  border: 1px solid #9eafa4;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.evidence-link {
+  color: var(--brand);
+}
+.action-receipt {
+  background: #f3f8ee;
+  border: 1px solid #b8cfae;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.7;
+  margin-bottom: 12px;
+  color: #163e32;
+}
+
+.evidence-jump {
+  min-height: 0;
+  padding: 0;
+}
+.evidence-inspect {
+  background: #eef4fb;
+  border-color: #b9cbe6;
+  color: #1d3557;
+}
+.round-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.round-picker select {
+  font: inherit;
+  border: 1px solid #9eafa4;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.evidence-hint {
+  color: var(--muted);
+}

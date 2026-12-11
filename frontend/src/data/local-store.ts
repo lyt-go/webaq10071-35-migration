@@ -20,7 +20,21 @@ function readStorage(): Record<string, EntryRow[]> {
   }
   try {
     const parsed = JSON.parse(raw) as Record<string, EntryRow[]>
-    return { ...fallback, ...parsed }
+    // 种子新增的字段要补到旧存档上，避免老浏览器存档缺列。
+    const merged: Record<string, EntryRow[]> = { ...fallback, ...parsed }
+    for (const [key, seeded] of Object.entries(fallback)) {
+      const saved = merged[key]
+      if (!Array.isArray(saved)) {
+        merged[key] = seeded
+        continue
+      }
+      const templates = new Map(seeded.map((row) => [Number(row.id), row]))
+      merged[key] = saved.map((row) => {
+        const template = templates.get(Number(row.id))
+        return template ? { ...template, ...row } : row
+      })
+    }
+    return merged
   } catch {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fallback))
     return fallback

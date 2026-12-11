@@ -2,6 +2,7 @@ import { MODULE_BY_KEY } from '@/data/modules'
 import { allRows, listRows, resetRows, saveRows } from '@/data/local-store'
 import type { ActionResult, EntryRow, ModuleMeta, OverviewResult, PageResult } from '@/data/types'
 import { domainFor } from '@/domain'
+import { confirmReview, prepareForCreate } from '@/domain/threshold'
 
 // 会写进数据的「往回走」动作：命中就把这条记录标成异常态，看板上能一眼看出来。
 const NEGATIVE_ACTIONS = ['撤回', '撤销', '作废', '拒绝', '驳回', '停用', '忽略', '下线', '回滚']
@@ -31,7 +32,15 @@ export function listEntries(key: string, filters: Record<string, string> = {}): 
 
 export function createEntry(key: string, values: Record<string, string>): ActionResult {
   const meta = moduleMeta(key)
-  const missing = domainFor(key).validate(values)
+  let prepared = values
+  if (key === 'threshold') {
+    const ready = prepareForCreate(values)
+    if (!ready.ok) {
+      return { ok: false, message: ready.message }
+    }
+    prepared = ready.values
+  }
+  const missing = domainFor(key).validate(prepared)
   if (missing.length) {
     return { ok: false, message: `校验未通过：${missing.join('、')}` }
   }
@@ -39,7 +48,7 @@ export function createEntry(key: string, values: Record<string, string>): Action
   const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1
   const entry: EntryRow = {
     id,
-    ...Object.fromEntries(meta.fields.map((field) => [field, values[field]?.trim() ?? ''])),
+    ...Object.fromEntries(meta.fields.map((field) => [field, prepared[field]?.trim() ?? ''])),
     status: meta.statuses[0],
     pending: true,
     abnormal: false,
@@ -67,16 +76,30 @@ export function runAction(key: string, id: number, action: string): ActionResult
     }
   }
   const lastStatus = meta.statuses[meta.statuses.length - 1]
-  const updated: EntryRow = {
+  let updated: EntryRow = {
     ...rows[index],
     status: target,
     pending: target !== lastStatus && target !== '已确认',
     abnormal: NEGATIVE_ACTIONS.some((verb) => action.startsWith(verb)),
   }
+  let message = ''
+  if (key === 'threshold' && action === '确认阈值') {
+    const review = confirmReview(rows[index])
+    if (!review.ok) {
+      return { ok: false, message: review.message }
+    }
+    // 只合并复核字段，状态/待办/异常仍由动作流转决定。
+    const values: EntryRow = review.values ?? rows[index]
+    const fields: Record<string, string | number | boolean> = Object.fromEntries(
+      meta.fields.filter((field) => field in values).map((field) => [field, values[field]]),
+    )
+    updated = { ...updated, ...fields }
+    message = review.message
+  }
   const next = [...rows]
   next[index] = updated
   saveRows(key, next)
-  return { ok: true, message: `${meta.entity}已${action}，当前状态「${target}」` }
+  return { ok: true, message: message || `${meta.entity}已${action}，当前状态「${target}」` }
 }
 
 export function resetModule(key: string): PageResult {

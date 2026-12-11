@@ -6,7 +6,7 @@
         <p class="page-desc">{{ meta.desc }}</p>
       </div>
       <div class="page-actions">
-        <button class="btn primary" data-testid="open-create" type="button" @click="openCreate">
+        <button class="btn primary" data-testid="open-create" type="button" @click="openCreate($event)">
           登记{{ meta.entity }}
         </button>
         <button class="btn" data-testid="export" type="button" @click="exportRows">
@@ -20,6 +20,99 @@
         </button>
       </div>
     </header>
+
+    <section v-if="meta.key === 'threshold'" class="sampling-panel" data-testid="sampling-panel">
+      <div class="sampling-head">
+        <div>
+          <strong data-testid="current-round">当前采样轮次：第{{ activeRound.id }}轮</strong>
+          <span class="sampling-meta">
+            口径基线 {{ activeRound.baseline }} ｜ 本轮交互证据 {{ roundEvidence.length }} 笔 ｜
+            主线程处理负载 {{ processingLoad }} ms
+          </span>
+          <label class="round-picker">
+            <span>回查轮次</span>
+            <select v-model.number="viewRoundId" data-testid="round-select" @change="reloadEvidence">
+              <option v-for="item in rounds" :key="item.id" :value="item.id">
+                第{{ item.id }}轮（{{ item.baseline }}）
+              </option>
+            </select>
+          </label>
+        </div>
+        <div class="page-actions">
+          <label class="load-field">
+            <span>受控处理负载(ms)</span>
+            <input
+              v-model.number="processingLoadInput"
+              data-testid="processing-load"
+              type="number"
+              min="0"
+              max="2000"
+              step="10"
+              @change="saveProcessingLoad"
+            />
+          </label>
+          <button class="btn" data-testid="start-round" type="button" @click="reopenEntry">
+            重新打开登记入口
+          </button>
+          <button class="btn" data-testid="refresh-evidence" type="button" @click="reloadEvidence">
+            刷新证据
+          </button>
+        </div>
+      </div>
+      <p class="sampling-hint">
+        每轮只使用本轮证据做阈值复核；打开登记弹窗即记录一笔交互证据，可回查当时的页面与操作方式。
+      </p>
+      <div class="table-scroll">
+        <table class="data-table" data-testid="evidence-table">
+          <thead>
+            <tr>
+              <th>证据编号</th>
+              <th>采样轮次</th>
+              <th>页面</th>
+              <th>操作方式</th>
+              <th>事件类型</th>
+              <th>首次输入延迟</th>
+              <th>整次交互响应</th>
+              <th>记录时刻</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in roundEvidence" :key="item.id" :data-testid="`evidence-${item.id}`">
+              <td>{{ item.id }}</td>
+              <td>第{{ item.roundId }}轮</td>
+              <td>
+                <RouterLink :to="item.route || `/`" class="evidence-link" :data-testid="`evidence-page-${item.id}`">
+                  {{ item.route || '未知' }}{{ item.pageTitle ? `（${item.pageTitle}）` : '' }}
+                </RouterLink>
+              </td>
+              <td>{{ item.interaction === 'keyboard' ? '键盘' : '指针' }}</td>
+              <td>{{ item.eventType }}</td>
+              <td>{{ item.inputDelay }}ms</td>
+              <td>{{ item.duration }}ms</td>
+              <td>{{ item.at }}</td>
+            </tr>
+            <tr v-if="!roundEvidence.length">
+              <td colspan="8" class="empty-state">第{{ viewRoundId }}轮还没有交互证据，打开一次登记弹窗即可记录。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div v-if="lastReceipt" class="action-receipt" data-testid="action-receipt" role="status">
+      <strong>操作回执：</strong>{{ lastReceipt }}
+    </div>
+
+    <div v-if="inspectedEvidence" class="action-receipt evidence-inspect" data-testid="evidence-inspect" role="status">
+      <strong>证据回查：</strong>{{ inspectedEvidence.id }} ｜ 第{{ inspectedEvidence.roundId }}轮 ｜ 页面
+      <RouterLink :to="inspectedEvidence.route || `/`" class="evidence-link" data-testid="evidence-inspect-page">
+        {{ inspectedEvidence.route || '未知' }}
+      </RouterLink>
+      （{{ inspectedEvidence.pageTitle || '页面未记录' }}）｜
+      {{ inspectedEvidence.interaction === 'keyboard' ? '键盘' : '指针' }}操作 ｜ 事件 {{ inspectedEvidence.eventType }} ｜
+      首次输入延迟 {{ inspectedEvidence.inputDelay }}ms ｜ 整次交互响应 {{ inspectedEvidence.duration }}ms ｜
+      记录于 {{ inspectedEvidence.at }}
+    </div>
 
     <div class="stat-row">
       <article v-for="item in stats" :key="item.label" class="stat-card">
@@ -61,7 +154,19 @@
       </thead>
       <tbody>
         <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
-          <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
+          <td v-for="column in meta.fields" :key="column">
+            <template v-if="column === '证据编号' && row[column]">
+              <button
+                class="link evidence-jump"
+                type="button"
+                :data-testid="`certificate-${row.id}`"
+                @click="showEvidence(String(row[column]))"
+              >
+                {{ row[column] }}
+              </button>
+            </template>
+            <template v-else>{{ row[column] || '—' }}</template>
+          </td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
@@ -89,7 +194,7 @@
         <h3>登记{{ meta.entity }}</h3>
         <label v-for="field in meta.fields" :key="field" class="create-field">
           <span>{{ field }}</span>
-          <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="meta.fields.slice(0, 3).includes(field)" />
+          <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="requiredFields.includes(field)" />
         </label>
         <div class="page-actions">
           <button class="btn" type="button" @click="showCreate = false">取消</button>
@@ -102,13 +207,18 @@
 
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
+      <span v-if="!isThreshold" class="evidence-hint" data-testid="round-hint">
+        本轮第{{ activeRound.id }}轮 · 交互证据 {{ roundEvidence.length }} 笔（
+        <RouterLink to="/threshold" class="evidence-link">到阈值监控回查</RouterLink>）
+      </span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
     </footer>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 
 import {
   createEntry,
@@ -118,21 +228,90 @@ import {
   runAction as applyAction,
   batchRunAction,
   resetModule,
-  generateCrossModuleReport,
 } from '@/api/local-service'
 import type { EntryRow } from '@/data/types'
 import { domainFor } from '@/domain'
+import {
+  findEvidence,
+  getProcessingLoadMs,
+  listEvidenceForRound,
+  listRounds,
+  setProcessingLoadMs,
+  currentRound,
+  type SamplingRound,
+  type TimingEvidence,
+} from '@/performance/evidence'
+import { EVIDENCE_UPDATED_EVENT, recordModalOpen } from '@/performance/event-timing'
 
 const props = defineProps<{ moduleKey: string }>()
+const route = useRoute()
 const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
+const requiredFields = (() => {
+  try {
+    const domain = domainFor(meta.key) as { REQUIRED_FIELDS?: string[] }
+    return Array.isArray(domain.REQUIRED_FIELDS) ? domain.REQUIRED_FIELDS : meta.fields.slice(0, 3)
+  } catch {
+    return meta.fields.slice(0, 3)
+  }
+})()
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+
+const activeRound = ref<SamplingRound>(currentRound())
+const rounds = ref<SamplingRound[]>(listRounds())
+const viewRoundId = ref<number>(currentRound().id)
+const roundEvidence = ref<TimingEvidence[]>([])
+const processingLoad = ref(getProcessingLoadMs())
+const processingLoadInput = ref(getProcessingLoadMs())
+const lastReceipt = ref('')
+const inspectedEvidence = ref<TimingEvidence | null>(null)
+
+const isThreshold = meta.key === 'threshold'
+
+function reloadEvidence() {
+  rounds.value = listRounds()
+  activeRound.value = currentRound()
+  const current = activeRound.value.id
+  if (!isThreshold) {
+    // 非阈值模块只在页脚提示本轮证据数，始终对应当前轮次。
+    viewRoundId.value = current
+  } else if (!rounds.value.some((round) => round.id === viewRoundId.value)) {
+    viewRoundId.value = current
+  }
+  roundEvidence.value = listEvidenceForRound(viewRoundId.value)
+}
+
+function showEvidence(id: string) {
+  const found = findEvidence(String(id))
+  inspectedEvidence.value = found ?? null
+  if (!found) {
+    errorMessage.value = `证据 ${id} 已不可回查`
+  }
+}
+
+function reopenEntry() {
+  if (!isThreshold) return
+  // 每轮都从新打开的入口开始：视图 key 变化会重建本页，同时推进采样轮次。
+  const reopen = (window as unknown as Record<string, unknown>).__eventTimingNewRound
+  if (typeof reopen === 'function') {
+    ;(reopen as () => unknown)()
+  }
+  processingLoad.value = getProcessingLoadMs()
+  processingLoadInput.value = processingLoad.value
+  reloadEvidence()
+  lastReceipt.value = `已重新打开登记入口，进入第${activeRound.value.id}轮连续采样；本轮复核只使用本轮证据。`
+}
+function saveProcessingLoad() {
+  setProcessingLoadMs(Number(processingLoadInput.value))
+  processingLoad.value = getProcessingLoadMs()
+  processingLoadInput.value = processingLoad.value
+}
 
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
@@ -220,19 +399,30 @@ async function exportRows() {
   }
 }
 
-function openCreate() {
+function openCreate(event?: Event) {
   createValues.value = Object.fromEntries(meta.fields.map((field) => [field, '']))
   errorMessage.value = ''
+  lastReceipt.value = ''
+  inspectedEvidence.value = null
+  if (event) {
+    // 每次打开登记弹窗都是一次真实交互，落一笔本轮证据。
+    recordModalOpen(event, { route: route.path, label: `${meta.name}登记弹窗` })
+  }
+  reloadEvidence()
   showCreate.value = true
 }
 
 async function submitCreate() {
   creating.value = true
   errorMessage.value = ''
+  lastReceipt.value = ''
   try {
     const result = await createEntry(meta.key, createValues.value)
     if (!result.ok) throw new Error(result.message)
     showCreate.value = false
+    createValues.value = Object.fromEntries(meta.fields.map((field) => [field, '']))
+    if (isThreshold) reloadEvidence()
+    lastReceipt.value = result.message
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '登记失败'
@@ -243,12 +433,19 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  lastReceipt.value = ''
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
-    if (!result.ok) throw new Error(result.message)
+    if (isThreshold) reloadEvidence()
+    lastReceipt.value = result.message
+    if (!result.ok) {
+      errorMessage.value = result.message
+      return
+    }
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+    lastReceipt.value = errorMessage.value
   }
 }
 
@@ -284,5 +481,17 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+function onEvidenceUpdated() {
+  reloadEvidence()
+}
+
+onMounted(() => {
+  window.addEventListener(EVIDENCE_UPDATED_EVENT, onEvidenceUpdated)
+  reloadEvidence()
+  void reload()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener(EVIDENCE_UPDATED_EVENT, onEvidenceUpdated)
+})
 </script>
